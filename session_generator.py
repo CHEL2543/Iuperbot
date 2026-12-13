@@ -50,6 +50,8 @@ async def main():
     name = input("Имя аккаунта для списка (например main или second) [main]: ").strip() or "main"
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", name):
         raise ValueError("Имя должно содержать только латинские буквы, цифры, _ или - (до 32 символов).")
+    if not os.getenv("MANAGER_ACCOUNT", "").strip():
+        save_env_value("MANAGER_ACCOUNT", name)
 
     session_path = session_dir / f"{name}.session"
     if session_path.exists():
