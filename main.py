@@ -46,6 +46,31 @@ database_path = Path(os.getenv("DATABASE_PATH", str(BASE_DIR / "data" / "iuperbo
 if not database_path.is_absolute():
     database_path = BASE_DIR / database_path
 store = JobStore(database_path)
+
+
+def acquire_instance_lock():
+    lock_path = database_path.parent / "iuperbot.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    handle = open(lock_path, "a+", encoding="utf-8")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            if not handle.read(1):
+                handle.write(" ")
+                handle.flush()
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except (BlockingIOError, OSError):
+        handle.close()
+        raise RuntimeError("Iuperbot is already running with this database. Stop the other process first.")
+    return handle
+
+
+instance_lock_handle = acquire_instance_lock()
 recovered = store.recover_interrupted_jobs()
 if recovered:
     log.warning("%d interrupted timer(s) marked uncertain to prevent duplicate sends", recovered)
