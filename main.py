@@ -29,7 +29,10 @@ API_ID = int(api_id_value)
 session_dir = Path(os.getenv("SESSION_DIR", str(BASE_DIR / "sessions")))
 if not session_dir.is_absolute():
     session_dir = BASE_DIR / session_dir
-session_files = sorted(session_dir.glob("*.session"))
+session_files = sorted(
+    path for path in session_dir.glob("*.session")
+    if not path.name.endswith(".pending.session")
+)
 if not session_files:
     raise RuntimeError("No .session files found. Run: python session_generator.py")
 
@@ -112,7 +115,7 @@ async def scheduler_loop(account_name, client):
             await asyncio.sleep(2)
             continue
 
-        jobs = store.claim_due_jobs(account_name, time.time(), limit=5)
+        jobs = store.claim_due_jobs(account_name, time.time(), limit=1)
         if not jobs:
             await asyncio.sleep(1)
             continue
@@ -404,10 +407,9 @@ async def run_account(account_name, session_path):
         )
         install_handlers(client, account_name)
         if account_name == MANAGER_ACCOUNT:
-            client.add_event_handler(
-                lambda event: remote_manager_command(event, client),
-                events.NewMessage(incoming=True),
-            )
+            async def manager_handler(event):
+                await remote_manager_command(event, client)
+            client.add_event_handler(manager_handler, events.NewMessage(incoming=True))
 
         scheduler_task = None
         try:
