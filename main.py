@@ -147,7 +147,9 @@ def install_handlers(client, account_name):
 async def run_account(name, session_string):
     client = TelegramClient(StringSession(session_string), API_ID, API_HASH)
     install_handlers(client, name)
-    await client.start()
+    await client.connect()
+    if not await client.is_user_authorized():
+        raise RuntimeError(f"Session for account '{name}' is not authorized. Generate a fresh session locally.")
     me = await client.get_me()
     log.info("Connected %s (@%s, id=%s)", name, me.username, me.id)
     clients.append(client)
