@@ -110,8 +110,33 @@ class JobStore:
             )
 
     def add_job(self, account_name, chat_id, body, due_at, source_message_id=None):
+        body = str(body)
+        if not body.strip():
+            raise ValueError("Timer message cannot be empty.")
+        if len(body) > 4096:
+            raise ValueError("Telegram messages cannot exceed 4096 characters.")
         now = time.time()
         with self._lock, self._connect() as db:
+            chat_count = db.execute(
+                """
+                SELECT COUNT(*) FROM jobs
+                WHERE account_name=? AND chat_id=?
+                  AND status IN ('pending','paused','sending','uncertain')
+                """,
+                (str(account_name), int(chat_id)),
+            ).fetchone()[0]
+            if chat_count >= 50:
+                raise ValueError("Лимит: не более 50 активных таймеров в одном чате.")
+            account_count = db.execute(
+                """
+                SELECT COUNT(*) FROM jobs
+                WHERE account_name=?
+                  AND status IN ('pending','paused','sending','uncertain')
+                """,
+                (str(account_name),),
+            ).fetchone()[0]
+            if account_count >= 500:
+                raise ValueError("Лимит: не более 500 активных таймеров на аккаунт.")
             cursor = db.execute(
                 """
                 INSERT INTO jobs
@@ -148,7 +173,7 @@ class JobStore:
     def cancel_job(self, job_id, account_name, chat_id=None):
         query = (
             "UPDATE jobs SET status='cancelled' "
-            "WHERE id=? AND account_name=? AND status IN ('pending','paused')"
+            "WHERE id=? AND account_name=? AND status IN ('pending','paused','uncertain','failed')"
         )
         args = [int(job_id), str(account_name)]
         if chat_id is not None:
