@@ -52,11 +52,15 @@ async def main():
         if answer not in {"y", "yes", "д", "да"}:
             print("Отменено. Существующая сессия не изменена.")
             return
-        session_path.unlink()
 
-    client = TelegramClient(str(session_path), api_id, api_hash, flood_sleep_threshold=60)
-    await client.connect()
+    temporary_path = SESSION_DIR / f"{name}.pending.session"
+    if temporary_path.exists():
+        temporary_path.unlink()
+
+    client = TelegramClient(str(temporary_path), api_id, api_hash, flood_sleep_threshold=60)
+    success = False
     try:
+        await client.connect()
         if not await client.is_user_authorized():
             phone = input("Номер телефона с кодом страны: ").strip()
             await client.send_code_request(phone)
@@ -68,6 +72,12 @@ async def main():
                 await client.sign_in(password=password)
 
         me = await client.get_me()
+        success = True
+    finally:
+        await client.disconnect()
+
+    if success:
+        os.replace(temporary_path, session_path)
         try:
             os.chmod(session_path, 0o600)
         except OSError:
@@ -77,8 +87,9 @@ async def main():
         print(f"ID: {me.id}")
         print(f"Файл: sessions/{name}.session")
         print("Файл сессии даёт полный доступ к аккаунту. Не отправляй его никому и не загружай в GitHub.")
-    finally:
-        await client.disconnect()
+    else:
+        if temporary_path.exists():
+            temporary_path.unlink()
 
 
 if __name__ == "__main__":
