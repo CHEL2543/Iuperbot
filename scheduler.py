@@ -2,6 +2,7 @@ import re
 import sqlite3
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -65,12 +66,20 @@ class JobStore:
         self._lock = threading.RLock()
         self._initialize()
 
+    @contextmanager
     def _connect(self):
         connection = sqlite3.connect(self.path, timeout=30)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA busy_timeout=30000")
         connection.execute("PRAGMA foreign_keys=ON")
-        return connection
+        try:
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def _initialize(self):
         with self._lock, self._connect() as db:
@@ -237,6 +246,29 @@ class JobStore:
                 """,
                 (str(error)[:1000], int(job_id)),
             )
+
+    def mark_uncertain(self, job_id, error):
+        with self._lock, self._connect() as db:
+            db.execute(
+                """
+                UPDATE jobs SET status='uncertain', last_error=?
+                WHERE id=? AND status='sending'
+                """,
+                (str(error)[:1000], int(job_id)),
+            )
+
+    def retry_uncertain(self, job_id, account_name, chat_id=None):
+        query = (
+            "UPDATE jobs SET status='pending', due_at=?, last_error=NULL "
+            "WHERE id=? AND account_name=? AND status='uncertain'"
+        )
+        args = [time.time(), int(job_id), str(account_name)]
+        if chat_id is not None:
+            query += " AND chat_id=?"
+            args.append(int(chat_id))
+        with self._lock, self._connect() as db:
+            cursor = db.execute(query, args)
+            return cursor.rowcount == 1
 
     def recover_interrupted_jobs(self):
         """Never blindly resend a job that may have been sent just before a crash."""
