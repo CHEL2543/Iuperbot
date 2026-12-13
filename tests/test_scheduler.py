@@ -71,6 +71,18 @@ class JobStoreTests(unittest.TestCase):
         self.assertEqual(self.store.recover_interrupted_jobs(), 1)
         self.assertEqual(self.store.get_job(job_id, "main")["status"], "uncertain")
         self.assertEqual(self.store.claim_due_jobs("main", now=200), [])
+        self.assertTrue(self.store.retry_uncertain(job_id, "main", 123))
+        self.assertEqual(self.store.get_job(job_id, "main")["status"], "pending")
+
+    def test_message_and_queue_limits(self):
+        with self.assertRaises(ValueError):
+            self.store.add_job("main", 123, "", due_at=100)
+        with self.assertRaises(ValueError):
+            self.store.add_job("main", 123, "x" * 4097, due_at=100)
+        for index in range(50):
+            self.store.add_job("main", 123, f"job {index}", due_at=1000 + index)
+        with self.assertRaises(ValueError):
+            self.store.add_job("main", 123, "one too many", due_at=2000)
 
 
 if __name__ == "__main__":
