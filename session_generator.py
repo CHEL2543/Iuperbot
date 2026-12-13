@@ -1,6 +1,7 @@
 import asyncio
 from telethon import TelegramClient
 from telethon.sessions import StringSession
+from telethon.errors import SessionPasswordNeededError
 
 
 async def main():
@@ -17,12 +18,9 @@ async def main():
             code = input("Код из Telegram: ").strip()
             try:
                 await client.sign_in(phone=phone, code=code)
-            except Exception as exc:
-                if "SESSION_PASSWORD_NEEDED" in str(exc):
-                    password = input("Пароль двухэтапной проверки Telegram: ")
-                    await client.sign_in(password=password)
-                else:
-                    raise
+            except SessionPasswordNeededError:
+                password = input("Пароль двухэтапной проверки Telegram: ")
+                await client.sign_in(password=password)
         print("\nСЕССИЯ ГОТОВА. Сохрани её в защищённую переменную Render TELEGRAM_SESSIONS.")
         print("Не публикуй её и не отправляй в переписку.\n")
         print(client.session.save())
