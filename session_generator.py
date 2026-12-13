@@ -1,29 +1,82 @@
 import asyncio
+import getpass
+import os
+import re
+from pathlib import Path
+
+from dotenv import load_dotenv
 from telethon import TelegramClient
-from telethon.sessions import StringSession
 from telethon.errors import SessionPasswordNeededError
+
+BASE_DIR = Path(__file__).resolve().parent
+ENV_PATH = BASE_DIR / ".env"
+SESSION_DIR = BASE_DIR / "sessions"
+
+
+def save_env_value(key, value):
+    lines = ENV_PATH.read_text(encoding="utf-8").splitlines() if ENV_PATH.exists() else []
+    prefix = key + "="
+    for index, line in enumerate(lines):
+        if line.strip().startswith(prefix):
+            lines[index] = prefix + value
+            break
+    else:
+        lines.append(prefix + value)
+    ENV_PATH.write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
+    os.environ[key] = value
+
+
+def require_local_value(key, prompt, secret=False):
+    value = os.getenv(key, "").strip()
+    if not value:
+        value = (getpass.getpass(prompt) if secret else input(prompt)).strip()
+        if not value:
+            raise ValueError(f"{key} cannot be empty.")
+        save_env_value(key, value)
+    return value
 
 
 async def main():
-    print("Генератор Telegram-сессии Iuperbot")
-    print("Данные вводятся только на твоём устройстве. Никому не отправляй полученную строку.\n")
-    api_id = int(input("TELEGRAM_API_ID: ").strip())
-    api_hash = input("TELEGRAM_API_HASH: ").strip()
-    phone = input("Номер телефона с кодом страны: ").strip()
-    client = TelegramClient(StringSession(), api_id, api_hash)
+    load_dotenv(ENV_PATH)
+    api_id = int(require_local_value("TELEGRAM_API_ID", "Telegram API ID: "))
+    api_hash = require_local_value("TELEGRAM_API_HASH", "Telegram API Hash (hidden input): ", secret=True)
+
+    SESSION_DIR.mkdir(parents=True, exist_ok=True)
+    name = input("Имя аккаунта для списка (например main или second) [main]: ").strip() or "main"
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", name):
+        raise ValueError("Имя должно содержать только латинские буквы, цифры, _ или - (до 32 символов).")
+
+    session_path = SESSION_DIR / f"{name}.session"
+    if session_path.exists():
+        answer = input(f"Сессия {name} уже существует. Пересоздать её? (y/N): ").strip().lower()
+        if answer not in {"y", "yes", "д", "да"}:
+            print("Отменено. Существующая сессия не изменена.")
+            return
+        session_path.unlink()
+
+    client = TelegramClient(str(session_path), api_id, api_hash, flood_sleep_threshold=60)
     await client.connect()
     try:
         if not await client.is_user_authorized():
+            phone = input("Номер телефона с кодом страны: ").strip()
             await client.send_code_request(phone)
-            code = input("Код из Telegram: ").strip()
+            code = input("Код входа из Telegram: ").strip()
             try:
                 await client.sign_in(phone=phone, code=code)
             except SessionPasswordNeededError:
-                password = input("Пароль двухэтапной проверки Telegram: ")
+                password = getpass.getpass("Пароль двухэтапной проверки Telegram: ")
                 await client.sign_in(password=password)
-        print("\nСЕССИЯ ГОТОВА. Сохрани её в защищённую переменную Render TELEGRAM_SESSIONS.")
-        print("Не публикуй её и не отправляй в переписку.\n")
-        print(client.session.save())
+
+        me = await client.get_me()
+        try:
+            os.chmod(session_path, 0o600)
+        except OSError:
+            pass
+        print("\n✅ Сессия создана.")
+        print(f"Аккаунт: {me.first_name or ''} (@{me.username or 'без username'})")
+        print(f"ID: {me.id}")
+        print(f"Файл: sessions/{name}.session")
+        print("Файл сессии даёт полный доступ к аккаунту. Не отправляй его никому и не загружай в GitHub.")
     finally:
         await client.disconnect()
 
