@@ -38,6 +38,8 @@ def require_local_value(key, prompt, secret=False):
 
 async def main():
     load_dotenv(ENV_PATH)
+    if not os.getenv("MANAGER_BOT_USERNAME", "").strip():
+        save_env_value("MANAGER_BOT_USERNAME", "UzerBotIlushi_bot")
     api_id = int(require_local_value("TELEGRAM_API_ID", "Telegram API ID: "))
     api_hash = require_local_value("TELEGRAM_API_HASH", "Telegram API Hash (hidden input): ", secret=True)
 
