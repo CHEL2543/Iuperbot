@@ -411,7 +411,11 @@ async def remote_manager_command(event, client):
 
     response = f"!IUPERBOT_RESULT|1|{request_id}|{status}\n{str(result)[:3000]}"
     try:
-        await client.send_message(sender, response)
+        await client.send_message(sender, response, reply_to=event.id)
+        try:
+            await event.delete()
+        except Exception:
+            log.debug("Could not remove processed manager command message")
     except Exception:
         log.exception("Could not send remote command response")
 
