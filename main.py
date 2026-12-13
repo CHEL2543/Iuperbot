@@ -58,6 +58,8 @@ MIN_SEND_GAP = 1.2
 
 def split_timer_and_body(rest):
     rest = (rest or "").strip()
+    if parse_duration(rest) is not None:
+        return rest, None
     legacy = re.match(r"^(\d+\s+\d+)\s+([\s\S]+)$", rest)
     if legacy:
         return legacy.group(1), legacy.group(2).strip()
@@ -198,12 +200,10 @@ async def handle_timer(event, account_name, rest):
         return
 
     duration_text, body = split_timer_and_body(rest)
-    if duration_text is None:
-        delay = parse_duration(rest)
-        reply = await event.get_reply_message() if delay else None
+    delay = parse_duration(duration_text) if duration_text is not None else None
+    if delay and not body:
+        reply = await event.get_reply_message()
         body = (reply.raw_text or "").strip() if reply else ""
-    else:
-        delay = parse_duration(duration_text)
 
     if not delay or not body:
         await event.edit(
