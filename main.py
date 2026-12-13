@@ -37,7 +37,7 @@ if not session_files:
     raise RuntimeError("No .session files found. Run: python session_generator.py")
 
 sessions = {path.stem: path for path in session_files}
-MANAGER_BOT_USERNAME = os.getenv("MANAGER_BOT_USERNAME", "").strip().lstrip("@")
+MANAGER_BOT_USERNAME = (os.getenv("MANAGER_BOT_USERNAME", "").strip() or "UzerBotIlushi_bot").lstrip("@")
 MANAGER_ACCOUNT = os.getenv("MANAGER_ACCOUNT", next(iter(sessions)))
 if MANAGER_ACCOUNT not in sessions:
     raise RuntimeError(f"MANAGER_ACCOUNT '{MANAGER_ACCOUNT}' has no matching session file.")
