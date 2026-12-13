@@ -10,7 +10,7 @@ from telethon.errors import SessionPasswordNeededError
 
 BASE_DIR = Path(__file__).resolve().parent
 ENV_PATH = BASE_DIR / ".env"
-SESSION_DIR = BASE_DIR / "sessions"
+SESSION_DIR = None
 
 
 def save_env_value(key, value):
@@ -41,19 +41,22 @@ async def main():
     api_id = int(require_local_value("TELEGRAM_API_ID", "Telegram API ID: "))
     api_hash = require_local_value("TELEGRAM_API_HASH", "Telegram API Hash (hidden input): ", secret=True)
 
-    SESSION_DIR.mkdir(parents=True, exist_ok=True)
+    session_dir = Path(os.getenv("SESSION_DIR", str(BASE_DIR / "sessions")))
+    if not session_dir.is_absolute():
+        session_dir = BASE_DIR / session_dir
+    session_dir.mkdir(parents=True, exist_ok=True)
     name = input("Имя аккаунта для списка (например main или second) [main]: ").strip() or "main"
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,32}", name):
         raise ValueError("Имя должно содержать только латинские буквы, цифры, _ или - (до 32 символов).")
 
-    session_path = SESSION_DIR / f"{name}.session"
+    session_path = session_dir / f"{name}.session"
     if session_path.exists():
         answer = input(f"Сессия {name} уже существует. Пересоздать её? (y/N): ").strip().lower()
         if answer not in {"y", "yes", "д", "да"}:
             print("Отменено. Существующая сессия не изменена.")
             return
 
-    temporary_path = SESSION_DIR / f"{name}.pending.session"
+    temporary_path = session_dir / f"{name}.pending.session"
     if temporary_path.exists():
         temporary_path.unlink()
 
@@ -73,8 +76,15 @@ async def main():
 
         me = await client.get_me()
         success = True
+    except Exception:
+        if client.is_connected():
+            await client.disconnect()
+        if temporary_path.exists():
+            temporary_path.unlink()
+        raise
     finally:
-        await client.disconnect()
+        if client.is_connected():
+            await client.disconnect()
 
     if success:
         os.replace(temporary_path, session_path)
@@ -85,7 +95,7 @@ async def main():
         print("\n✅ Сессия создана.")
         print(f"Аккаунт: {me.first_name or ''} (@{me.username or 'без username'})")
         print(f"ID: {me.id}")
-        print(f"Файл: sessions/{name}.session")
+        print(f"Файл: {session_path.relative_to(BASE_DIR) if session_path.is_relative_to(BASE_DIR) else session_path}")
         print("Файл сессии даёт полный доступ к аккаунту. Не отправляй его никому и не загружай в GitHub.")
     else:
         if temporary_path.exists():
